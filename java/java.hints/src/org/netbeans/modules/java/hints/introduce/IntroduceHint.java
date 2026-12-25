@@ -31,6 +31,7 @@ import com.sun.source.tree.Scope;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.Tree.Kind;
+import com.sun.source.tree.TryTree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
@@ -232,6 +233,11 @@ public class IntroduceHint implements CancellableTask<CompilationInfo> {
             // do not attempt to introduce ill-typed variables, constant or parameters.
             return;
         }
+        boolean inCaseLabel = isInConstantCaseLabel(resolved);
+        if (inCaseLabel && !exprType.getKind().isPrimitive() && !Utilities.isJavaString(info, exprType)) {
+            // an enum constant used as a case label cannot be replaced
+            return;
+        }
         TreePathHandle h = TreePathHandle.create(resolved, info);
         TreePath method   = TreeUtils.findMethod(resolved);
         boolean variableRewrite = resolved.getLeaf().getKind() == Kind.VARIABLE;
@@ -352,6 +358,16 @@ public class IntroduceHint implements CancellableTask<CompilationInfo> {
                 }
             }
         }
+        if (inCaseLabel) {
+            // only a constant can replace (a part of) a case label
+            variable = null;
+            field = null;
+            methodFix = null;
+            parameter = null;
+        } else if (isTryResource(resolved)) {
+            // a resource can be a reference to a variable, but not a method invocation
+            methodFix = null;
+        }
         if (fixesMap != null) {
             fixesMap.put(IntroduceKind.CREATE_VARIABLE, variable);
             fixesMap.put(IntroduceKind.CREATE_CONSTANT, constant);
@@ -379,6 +395,17 @@ public class IntroduceHint implements CancellableTask<CompilationInfo> {
         if (parameter != null) {
             fixes.add(parameter);
         } 
+    }
+
+    private static boolean isInConstantCaseLabel(TreePath path) {
+        while (path != null && path.getLeaf() instanceof ExpressionTree) {
+            path = path.getParentPath();
+        }
+        return path != null && path.getLeaf().getKind() == Kind.CONSTANT_CASE_LABEL;
+    }
+
+    private static boolean isTryResource(TreePath path) {
+        return path.getParentPath().getLeaf() instanceof TryTree tryTree && tryTree.getResources().contains(path.getLeaf());
     }
 
     private static boolean hasNonLocalRefs(final CompilationInfo info, TreePath path) {

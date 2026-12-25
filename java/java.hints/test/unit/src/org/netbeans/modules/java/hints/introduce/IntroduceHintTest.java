@@ -24,6 +24,7 @@ import java.awt.Dialog;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -3152,6 +3153,100 @@ public class IntroduceHintTest extends NbTestCase {
                 .replaceAll("[ \t\n]+", " ");
 
         assertEquals(golden, result);
+    }
+
+    public void testCaseLabelOnlyConstant() throws Exception {
+        sourceLevel = "17";
+        performAvailableFixesTest("""
+                                  package test;
+                                  public class Test {
+                                      public static void test(int code) {
+                                          switch (code) {
+                                              case |2 * 3|:
+                                                  System.err.println(2 * 3);
+                                                  break;
+                                          }
+                                      }
+                                  }
+                                  """,
+                                  IntroduceKind.CREATE_CONSTANT);
+    }
+
+    public void testCaseLabelPartOnlyConstant() throws Exception {
+        sourceLevel = "17";
+        performAvailableFixesTest("""
+                                  package test;
+                                  public class Test {
+                                      public static int test(String code) {
+                                          return switch (code) {
+                                              case "a" + |"b"| -> 1;
+                                              default -> 0;
+                                          };
+                                      }
+                                  }
+                                  """,
+                                  IntroduceKind.CREATE_CONSTANT);
+    }
+
+    public void testCaseLabelEnumConstant() throws Exception {
+        sourceLevel = "17";
+        performAvailableFixesTest("""
+                                  package test;
+                                  public class Test {
+                                      enum E {A}
+                                      public static void test(E e) {
+                                          switch (e) {
+                                              case |A|:
+                                                  break;
+                                          }
+                                      }
+                                  }
+                                  """);
+    }
+
+    public void testCaseBodyAllFixes() throws Exception {
+        sourceLevel = "17";
+        performAvailableFixesTest("""
+                                  package test;
+                                  public class Test {
+                                      public static int test(int code) {
+                                          return switch (code) {
+                                              case 6 -> |2 * 3|;
+                                              default -> 0;
+                                          };
+                                      }
+                                  }
+                                  """,
+                                  IntroduceKind.values());
+    }
+
+    public void testTryResourceNoMethod() throws Exception {
+        sourceLevel = "17";
+        performAvailableFixesTest("""
+                                  package test;
+                                  public class Test {
+                                      static final java.io.StringReader R = new java.io.StringReader("");
+                                      public static void test() throws Exception {
+                                          try (|Test.R|) {
+                                              System.err.println("body");
+                                          }
+                                      }
+                                  }
+                                  """,
+                                  IntroduceKind.CREATE_VARIABLE, IntroduceKind.CREATE_CONSTANT, IntroduceKind.CREATE_FIELD, IntroduceKind.CREATE_PARAMETER);
+    }
+
+    private void performAvailableFixesTest(String code, IntroduceKind... expected) throws Exception {
+        int[] span = new int[2];
+
+        prepareTest(TestUtilities.detectOffsets(code, span));
+
+        Map<IntroduceKind, Fix> fixes = new EnumMap<>(IntroduceKind.class);
+
+        IntroduceHint.computeError(info, span[0], span[1], fixes, new EnumMap<>(IntroduceKind.class), new AtomicBoolean());
+        fixes.values().removeIf(f -> f == null);
+
+        assertEquals(new HashSet<>(Arrays.asList(expected)), fixes.keySet());
     }
 
     private void performErrorMessageTest(String code, IntroduceKind kind, String golden) throws Exception {
